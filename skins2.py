@@ -523,7 +523,7 @@ dynamic_tee_options = sorted(list(sheet_tees.union(baseline_tees)))
 
 roster_config = {
     "Player": st.column_config.SelectboxColumn("Player Name", options=dropdown_options, required=True),
-    "Group": st.column_config.SelectboxColumn("Assigned Group", options=[f"Group {g+1}" for g in range(4)], required=True),
+    "Group": st.column_config.SelectboxColumn("Assigned Group", options=[f"Group {g+1}" for g in range(MAX_GROUPS)], required=True),
     "Tee": st.column_config.SelectboxColumn("Tee Box", options=dynamic_tee_options, required=True),
     "Handicap": st.column_config.NumberColumn("Handicap Index / PH", min_value=0, max_value=54, step=1, required=True)
 }
