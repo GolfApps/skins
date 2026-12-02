@@ -1,5 +1,6 @@
 # Lake Jovita Happy Hour Skins game scoring app
-# August 2026
+# Updated: 24 Players / 8 Groups, Full-Field Hole Completion Check, Tab Purge on Reset
+# Desember 12, 2026
 
 import os
 import datetime
@@ -30,7 +31,8 @@ SHEET_KEY = "1rdOkZWObTiT_ubGCFy8lG56L-ET7cUtukq2GR-StkjA"
 DRIVE_FOLDER_ID = "1wUDJ4WqSBX4onE7sRkCqW4U5GpPVClm0"
 
 # --- Configuration Constants ---
-MAX_GROUPS = 4
+MAX_GROUPS = 8
+MAX_PLAYERS = 24
 DB_FILE = "skins_database.csv"
 ROSTER_FILE = "master_roster.csv"
 
@@ -133,7 +135,7 @@ def save_group_scores_to_sheet(SHEET_KEY, active_players_df):
     except Exception as e:
         return False, str(e)
 
-def load_all_group_scores_from_sheets(SHEET_KEY, max_groups=8):
+def load_all_group_scores_from_sheets(SHEET_KEY, max_groups=MAX_GROUPS):
     """Reads all 'score-group(i)' tabs from Google Sheets into a single DataFrame."""
     try:
         scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
@@ -186,7 +188,7 @@ if "settings_loaded" not in st.session_state:
     saved_settings = load_game_settings(SHEET_KEY)
     if saved_settings:
         if "num_players" in saved_settings:
-            st.session_state.num_players = int(saved_settings["num_players"])
+            st.session_state.num_players = min(int(saved_settings["num_players"]), MAX_PLAYERS)
         if "buy_in_per_player" in saved_settings:
             st.session_state.buy_in_per_player = int(saved_settings["buy_in_per_player"])
         if "carry_over" in saved_settings:
@@ -241,7 +243,7 @@ def load_master_roster(SHEET_KEY):
             return {}
 
         group_indices = {}
-        for i in range(1, 7):
+        for i in range(1, MAX_GROUPS + 1):
             col_name = f'Pulldown Group{i}'
             if col_name in headers:
                 group_indices[col_name] = headers.index(col_name)
@@ -405,7 +407,7 @@ st.sidebar.markdown("---")
 num_players = st.sidebar.number_input(
     "Total Number of Players", 
     min_value=1, 
-    max_value=24, 
+    max_value=MAX_PLAYERS, 
     step=1, 
     key="num_players"
 )
@@ -431,7 +433,7 @@ st.sidebar.metric("Skin payout / Hole", f"${skin_value_per_hole:,.2f}")
 
 # --- SAVE & UPDATE SETTINGS BUTTONS ---
 st.sidebar.markdown("---")
-st.sidebar.header("💾 Current Game Settings")
+st.sidebar.header("💾 Settings Persistence")
 col_s1, col_s2 = st.sidebar.columns(2)
 
 with col_s1:
@@ -463,8 +465,9 @@ with col_s2:
 
 def initialize_flat_file():
     df_rows = []
-    for i in range(24):
-        group_num = (i // 4) + 1
+    for i in range(MAX_PLAYERS):
+        # Distribute players across Groups 1 to MAX_GROUPS (3 per group for 24 players / 8 groups, or up to 4 per group)
+        group_num = (i // 3) + 1
         row = {
             "Player": f"Player {i+1}",
             "Group": f"Group {min(group_num, MAX_GROUPS)}",
@@ -480,6 +483,21 @@ if not os.path.exists(DB_FILE) or os.path.getsize(DB_FILE) == 0:
     initialize_flat_file()
 
 master_db = pd.read_csv(DB_FILE)
+
+# Ensure master_db has at least MAX_PLAYERS rows
+if len(master_db) < MAX_PLAYERS:
+    for i in range(len(master_db), MAX_PLAYERS):
+        group_num = (i // 3) + 1
+        new_row = {
+            "Player": f"Player {i+1}",
+            "Group": f"Group {min(group_num, MAX_GROUPS)}",
+            "Tee": "Green",
+            "Handicap": 10
+        }
+        for h in range(18):
+            new_row[f"Hole {h+1}"] = 0
+        master_db.loc[i] = new_row
+    master_db.to_csv(DB_FILE, index=False)
 
 # Column Structure Safeguard
 for h in range(18):
@@ -571,7 +589,7 @@ if st.button("📋 Create Scorecard", key="btn_create_scorecard"):
 # --- 3. DYNAMIC SCORE ENTRY FORM ---
 # ---------------------------------------------------------
 
-st.header("📝 Player Score Entry")
+st.header("📝 Player Scorecard & Entry")
 
 # Group Selector placed directly ABOVE the Hole Selector
 group_options = ["All Players"] + [f"Group {g+1}" for g in range(MAX_GROUPS)]
@@ -685,11 +703,11 @@ with col_btn:
     if st.button("🔄 Refresh Results", use_container_width=True):
         st.cache_data.clear()
         
-        # Reload settings from 'Settings' tab
+        # 1. Reload settings from 'Settings' tab
         saved_settings = load_game_settings(SHEET_KEY)
         if saved_settings:
             if "num_players" in saved_settings:
-                st.session_state.num_players = int(saved_settings["num_players"])
+                st.session_state.num_players = min(int(saved_settings["num_players"]), MAX_PLAYERS)
             if "buy_in_per_player" in saved_settings:
                 st.session_state.buy_in_per_player = int(saved_settings["buy_in_per_player"])
             if "carry_over" in saved_settings:
@@ -699,7 +717,7 @@ with col_btn:
             if "saved_num_holes" in saved_settings:
                 st.session_state.saved_num_holes = int(saved_settings["saved_num_holes"])
 
-        # Reload players & group scores from 'score-group1..4' tabs
+        # 2. Reload players & group scores from 'score-group1..8' tabs
         sheets_scores_df = load_all_group_scores_from_sheets(SHEET_KEY, MAX_GROUPS)
         if sheets_scores_df is not None and not sheets_scores_df.empty:
             for _, row in sheets_scores_df.iterrows():
@@ -760,18 +778,18 @@ for h in range(num_holes):
         else:
             net_scores_map[player_name] = 0
 
-    # REQUIRE ALL ACTIVE PLAYERS TO HAVE A SCORE LOGGED (> 0) BEFORE EVALUATING
+    # REQUIRE ALL ACTIVE PLAYERS TO RECORD A SCORE (> 0) BEFORE EVALUATING THE HOLE
     if valid_scores_count < total_active_players:
+        status_label = "Unplayed" if valid_scores_count == 0 else f"Incomplete ({valid_scores_count}/{total_active_players} Played)"
         hole_results.append({
             "Hole": hole_col, 
             "Par/HDCP": f"P:{par_values[h] if h < len(par_values) else 4} | H:{hole_hdcp}", 
             "Net Winner": "-", 
             "Group": "-", 
             "Winning Net": "-", 
-            "Status": f"Incomplete ({valid_scores_count}/{total_active_players} Played)", 
+            "Status": status_label, 
             "Hole Value": f"${current_hole_value:,.2f}"
         })
-        # Pot value carries forward without resetting until the hole is completely played by all
         continue
         
     # All players have completed the hole — Evaluate skin winner
@@ -843,7 +861,7 @@ with tabs[2]:
     if net_matrix_rows:
         st.dataframe(pd.DataFrame(net_matrix_rows), use_container_width=True, hide_index=True)
     else:
-        st.info("No scores recorded yet to generate the net matrix.")
+        st.info("No completed holes yet to generate the net matrix.")
 
 # ---------------------------------------------------------
 # --- 5. ADMINISTRATIVE MAINTENANCE TOOLS (SIDEBAR APPEND) ---
@@ -860,7 +878,7 @@ if st.sidebar.button("📤 Export & Backup to Google Sheet", use_container_width
             client = gspread.authorize(creds)
             sheet = client.open_by_key(SHEET_KEY)
 
-            date_tab_name = f"Backup_{datetime.datetime.now().strftime('%d%b%Y')}"
+            date_tab_name = f"Backup-{datetime.datetime.now().strftime('%d%b%Y')}"
             
             try:
                 backup_ws = sheet.worksheet(date_tab_name)
