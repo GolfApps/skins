@@ -133,7 +133,7 @@ def save_group_scores_to_sheet(SHEET_KEY, active_players_df):
     except Exception as e:
         return False, str(e)
 
-def load_all_group_scores_from_sheets(SHEET_KEY, max_groups=4):
+def load_all_group_scores_from_sheets(SHEET_KEY, max_groups=8):
     """Reads all 'score-group(i)' tabs from Google Sheets into a single DataFrame."""
     try:
         scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
